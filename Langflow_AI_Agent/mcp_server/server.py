@@ -1,6 +1,7 @@
 
 import json
 import os
+import uuid
 from pathlib import Path
 
 import chromadb
@@ -88,9 +89,15 @@ def save_user_fact(key: str, value: str) -> str:
 
 
 @mcp.tool()
-def search_knowledge(query: str, n_results: int = 3) -> list:
+def search_knowledge(query: str, n_results: int = 5) -> list:
     """Ищет релевантную информацию в базе знаний."""
-    if collection.count() == 0:
+
+    if not query or not query.strip():
+        return []
+
+    total = collection.count()
+
+    if total == 0:
         return []
 
     response = ollama_client.embed(
@@ -102,25 +109,32 @@ def search_knowledge(query: str, n_results: int = 3) -> list:
 
     results = collection.query(
         query_embeddings=[embedding],
-        n_results=min(n_results, collection.count())
+        n_results=min(max(1, n_results), total),
+        include=["documents", "metadatas", "distances"]
     )
 
     documents = results.get("documents", [[]])[0]
     metadatas = results.get("metadatas", [[]])[0]
+    distances = results.get("distances", [[]])[0]
+    ids = results.get("ids", [[]])[0]
 
     return [
         {
+            "id": doc_id,
             "text": document,
-            "metadata": metadata
+            "metadata": metadata,
+            "distance": distance
         }
-        for document, metadata in zip(documents, metadatas)
+        for doc_id, document, metadata, distance
+        in zip(ids, documents, metadatas, distances)
     ]
 
 
 @mcp.tool()
 def add_knowledge(text: str, source: str = "manual") -> str:
     """Добавляет текст в долгосрочную базу знаний."""
-    if not text.strip():
+
+    if not text or not text.strip():
         return "Ошибка: текст пустой."
 
     response = ollama_client.embed(
@@ -129,7 +143,7 @@ def add_knowledge(text: str, source: str = "manual") -> str:
     )
 
     embedding = response.embeddings[0]
-    document_id = f"doc_{collection.count() + 1}"
+    document_id = str(uuid.uuid4())
 
     collection.add(
         ids=[document_id],
@@ -138,7 +152,11 @@ def add_knowledge(text: str, source: str = "manual") -> str:
         metadatas=[{"source": source}]
     )
 
-    return f"Документ добавлен в базу знаний: {source}"
+    return (
+        f"Документ успешно добавлен. "
+        f"ID: {document_id}. "
+        f"Всего документов: {collection.count()}"
+    )
 
 
 @mcp.tool()
