@@ -1,0 +1,5 @@
+fastmcp
+chromadb
+ollama
+python-dotenv
+pydantic
